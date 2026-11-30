@@ -1,5 +1,6 @@
+
 import React, { Component } from "react";
-import { BrowserRouter as Router, Switch , Route } from "react-router-dom";
+import { BrowserRouter as Router, Switch, Route } from "react-router-dom";
 import { firebase } from "../firebase/index";
 import { defaults } from "react-chartjs-2";
 import Trianglify from "trianglify";
@@ -10,7 +11,6 @@ import "../assets/css/index.css";
 import "../assets/css/signin.css";
 
 import Navigation from "./Navigation/index";
-//import LandingPage from "./Landing/index";
 import SignUpPage from "./signUp/index";
 import SignInPage from "./signIn/index";
 import ShopPage from "./Shop/index";
@@ -26,6 +26,9 @@ import LoanPage from "./Loan/index";
 import SettingsPage from "./Settings/index";
 import SavingsPage from "./Savings/index";
 import ErrorPage from "./Error/index";
+
+// NEW: Prediction page
+import PredictionPage from "./Prediction/prediction";
 
 import * as routes from "../constants/routes";
 import * as db from "../firebase/db";
@@ -55,37 +58,17 @@ class App extends Component {
         analytics.logPageView();
 
         firebase.auth.onAuthStateChanged(authUser => {
-            authUser
-                ? this.setState({
-                    authUser: authUser
-                })
-                : this.setState({
-                    authUser: null
-                });
+            this.setState({ authUser: authUser || null });
 
-            if (this.state.authUser) {
-                // get all the users in the db
+            if (authUser) {
                 db.onceGetUsers().then(snapshot => {
                     this.setState({
                         users: snapshot.val()
                     });
                 });
 
-                // get and set expenses in db
-                //  firebase.db
-                //      .ref("expenses")
-                //      .on("value", data => {
-                //          if (data) {
-                //              this.setState({
-                //                  expenses: data.val()
-                //              });
-                //          }
-                //      });
-
-                // get all the settings
-                firebase.db.ref(`settings/${this.state.authUser.uid}`).on("value", data => {
-                    console.log("DATA :", data)
-
+                // Get user settings
+                firebase.db.ref(`settings/${authUser.uid}`).on("value", data => {
                     const defaultCategories = {
                         "Food": "",
                         "Automobile": "",
@@ -93,24 +76,22 @@ class App extends Component {
                         "Clothing": "",
                         "Healthcare": "",
                         "Travel": "",
-                        "Shopping":"",
+                        "Shopping": "",
                         "Personal Care": "",
                         "Investment": "",
                         "Gifts & Donations": "",
                         "Bills & Utilities": "",
                         "Others": ""
-                    }
+                    };
 
                     if (data.val() !== null) {
                         this.setState({
                             settings: data.val()
                         });
 
-                        if(!data.val().editedCategories) {
-                            
-
+                        if (!data.val().editedCategories) {
                             db.doCreateSettingsForUser(
-                                this.state.authUser.uid,
+                                authUser.uid,
                                 data.val().font,
                                 data.val().mode,
                                 data.val().currency,
@@ -121,13 +102,12 @@ class App extends Component {
                             );
                         }
 
-                        if (this.state.settings) {
-                            //setting the font family to chart.js
-                            defaults.global.defaultFontFamily = this.state.settings.font || "sans-serif";
-                        }
+                        defaults.global.defaultFontFamily =
+                            data.val().font || "sans-serif";
+
                     } else {
                         db.doCreateSettingsForUser(
-                            this.state.authUser.uid,
+                            authUser.uid,
                             "sans-serif",
                             "night",
                             "Indian Rupees",
@@ -139,20 +119,21 @@ class App extends Component {
                     }
                 });
 
-                // get all the expenses from new table
-                firebase.db.ref(`expenseTable/${this.state.authUser.uid}`).on("value", data => {
+                // Get user expenses
+                firebase.db.ref(`expenseTable/${authUser.uid}`).on("value", data => {
                     if (data.val() !== null) {
                         this.setState({
                             expenses: data.val()
                         });
                     } else {
-                        // get and set expenses in db from old expenses table to new expenseTable
-                        firebase.db.ref("expenses").on("value", data => {
-                            if (data.val() !== null) {
-                                const eachExpense = utils.eachExpense(data.val());
-                                const thisUsersExpenses = utils.currentUsersExpenses(eachExpense, this.state.authUser);
+                        firebase.db.ref("expenses").on("value", oldData => {
+                            if (oldData.val() !== null) {
+                                const eachExpense = utils.eachExpense(oldData.val());
 
-                                thisUsersExpenses.map(elem => {
+                                const thisUsersExpenses =
+                                    utils.currentUsersExpenses(eachExpense, authUser);
+
+                                thisUsersExpenses.forEach(elem => {
                                     db.doCreateExpenseTable(
                                         elem.value.uid,
                                         elem.value.date,
@@ -163,31 +144,23 @@ class App extends Component {
                                         elem.key
                                     );
                                 });
-                                thisUsersExpenses.map(elem => {
+
+                                thisUsersExpenses.forEach(elem => {
                                     firebase.db.ref(`expenses/${elem.key}`).remove();
-                                });
-
-                                // need to set empty state once deleting all records in legacy table
-                                // or else it will always be loading
-
-                                this.setState({
-                                    expenses: data.val()
                                 });
                             }
                         });
                     }
                 });
 
-                // get all the savings from new table
-                firebase.db.ref(`savingsTable/${this.state.authUser.uid}`).on("value", data => {
-                    if (data.val() !== null) {
-                        this.setState({ savings: data.val() });
-                    } else {
-                        this.setState({ savings: data.val() });
-                    }
+                // Get savings
+                firebase.db.ref(`savingsTable/${authUser.uid}`).on("value", data => {
+                    this.setState({
+                        savings: data.val()
+                    });
                 });
 
-                // get all the defaultCategories
+                // Get default categories
                 firebase.db.ref("defaultCategories").on("value", data => {
                     if (data.val() !== null) {
                         this.setState({
@@ -197,81 +170,37 @@ class App extends Component {
                     }
                 });
 
-                // // get all the loan details
-                // firebase.db.ref("loans").on("value", data => {
-                //     if (data) {
-                //         this.setState({
-                //             loans: data.val()
-                //         });
-                //     }
-                // });
+                // Get loans
+                firebase.db.ref(`loanTable/${authUser.uid}`).on("value", data => {
+                    this.setState({
+                        loans: data.val()
+                    });
+                });
 
-                // get all the expenses from new table
-                firebase.db.ref(`loanTable/${this.state.authUser.uid}`).on("value", data => {
-                    if (data.val() !== null) {
+                // Listen for removed expenses
+                const expensesRef =
+                    firebase.db.ref(`expenseTable/${authUser.uid}`);
+
+                expensesRef.on("child_removed", () => {
+                    expensesRef.once("value", data => {
+                        this.setState({
+                            expenses: data.val()
+                        });
+                    });
+                });
+
+                // Listen for removed loans
+                const loansRef =
+                    firebase.db.ref(`loanTable/${authUser.uid}`);
+
+                loansRef.on("child_removed", () => {
+                    loansRef.once("value", data => {
                         this.setState({
                             loans: data.val()
                         });
-                    } else {
-                        // get and set expenses in db from old expenses table to new expenseTable
-                        firebase.db.ref("loans").on("value", data => {
-                            if (data.val() !== null) {
-                                const eachExpense = utils.eachExpense(data.val());
-                                const thisUsersLoans = utils.currentUsersExpenses(eachExpense, this.state.authUser);
-
-                                thisUsersLoans.map(elem => {
-                                    db.doCreateLoanTable(
-                                        elem.value.uid,
-                                        elem.value.date,
-                                        elem.value.amount,
-                                        elem.value.loanType,
-                                        elem.value.reason,
-                                        elem.value.person,
-                                        elem.value.day,
-                                        elem.value.status,
-                                        elem.key
-                                    );
-                                });
-
-                                thisUsersLoans.map(elem => {
-                                    firebase.db.ref(`loans/${elem.key}`).remove();
-                                });
-
-                                // need to set empty state once deleting all records in legacy table
-                                // or else it will always be loading
-
-                                this.setState({
-                                    loans: data.val()
-                                });
-                            }
-                        });
-                    }
-                });
-
-                const expensesRef = firebase.db.ref(`expenseTable/${this.state.authUser.uid}`);
-                expensesRef.on("child_removed", data => {
-                    firebase.db.ref(`expenseTable/${this.state.authUser.uid}`).on("value", data => {
-                        if (data) {
-                            this.setState({
-                                expenses: data.val()
-                            });
-                        }
-                    });
-                });
-
-                const loansRef = firebase.db.ref(`loanTable/${this.state.authUser.uid}`);
-                loansRef.on("child_removed", data => {
-                    firebase.db.ref(`loanTable/${this.state.authUser.uid}`).on("value", data => {
-                        if (data) {
-                            this.setState({
-                                loans: data.val()
-                            });
-                        }
                     });
                 });
             }
-
-            // return authUser ? this.setState(() => { authUser: authUser}) : this.setState(() => ({authUser: null}))
         });
     }
 
@@ -279,21 +208,26 @@ class App extends Component {
         const bodyStyle = {
             backgroundColor: this.state.settings
                 ? this.state.settings.mode === "night"
-                    ? "#484842 !important"
+                    ? "#484842"
                     : "auto"
                 : "auto",
             height: "100vh"
         };
 
-        var patternconfig = { height: 300, width: 500, cell_size: 35 }; // palette: Trianglify.colorbrewer,
-        var pattern = Trianglify({ ...patternconfig });
-        var pattern2 = Trianglify({ ...patternconfig });
-        var pattern3 = Trianglify({ ...patternconfig });
-        var pattern4 = Trianglify({ ...patternconfig });
-        var pattern5 = Trianglify({ ...patternconfig });
-        var pattern6 = Trianglify({ ...patternconfig });
-        var pattern7 = Trianglify({ ...patternconfig });
-        var pattern8 = Trianglify({ ...patternconfig });
+        const patternconfig = {
+            height: 300,
+            width: 500,
+            cell_size: 35
+        };
+
+        const pattern = Trianglify({ ...patternconfig });
+        const pattern2 = Trianglify({ ...patternconfig });
+        const pattern3 = Trianglify({ ...patternconfig });
+        const pattern4 = Trianglify({ ...patternconfig });
+        const pattern5 = Trianglify({ ...patternconfig });
+        const pattern6 = Trianglify({ ...patternconfig });
+        const pattern7 = Trianglify({ ...patternconfig });
+        const pattern8 = Trianglify({ ...patternconfig });
 
         const cards = {
             card8: { backgroundImage: `url(${pattern8.png()})` },
@@ -309,120 +243,155 @@ class App extends Component {
         return (
             <Router>
                 <div style={bodyStyle}>
-                    <Navigation authUser={this.state.authUser} settings={this.state.settings} />
+                    <Navigation
+                        authUser={this.state.authUser}
+                        settings={this.state.settings}
+                    />
+
                     <Switch>
-                    {/* <Route exact path={routes.LANDING} component={() => <SignInPage />} /> */}
-                    <Route exact path={routes.SIGN_UP} component={() => <SignUpPage />} />
-                    <Route exact path={routes.SIGN_IN} component={() => <SignInPage />} />
-                    <Route exact path={routes.SHOP} component={() => <ShopPage />} />
 
-                    <Route exact path={routes.PASSWORD_FORGET} component={() => <PasswordForgetPage />} />
-                    <Route
-                        exact
-                        path={routes.UPDATE_PASSWORD}
-                        component={() => <UpdatePassword user={this.state.authUser} />}
-                    />
-                    <Route exact path={routes.USER_VERIFICATION} component={() => <UserVerification />} />
-                    <Route
-                        exact
-                        path={routes.HOME}
-                        component={() => (
-                            <HomePage
-                                user={this.state.authUser}
-                                expenses={this.state.expenses}
-                                settings={this.state.settings}
-                                cards={cards}
-                            />
-                        )}
-                    />
-                    <Route
-                        exact
-                        path={routes.MONTH_VIEW}
-                        component={() => (
-                            <MonthViewPage
-                                user={this.state.authUser}
-                                expenses={this.state.expenses}
-                                settings={this.state.settings}
-                                cards={cards}
-                            />
-                        )}
-                    />
+                        <Route exact path={routes.SIGN_UP}
+                            component={() => <SignUpPage />} />
 
-                    <Route
-                        exact
-                        path={routes.DAILY_VIEW}
-                        component={() => (
-                            <DailyViewPage
-                                user={this.state.authUser}
-                                expenses={this.state.expenses}
-                                settings={this.state.settings}
-                                cards={cards}
-                            />
-                        )}
-                    />
+                        <Route exact path={routes.SIGN_IN}
+                            component={() => <SignInPage />} />
 
-                    <Route
-                        exact
-                        path={routes.FILTER_VIEW}
-                        component={() => (
-                            <FilterViewPage
-                                user={this.state.authUser}
-                                expenses={this.state.expenses}
-                                settings={this.state.settings}
-                                cards={cards}
-                            />
-                        )}
-                    />
-                    <Route
-                        exact
-                        path={routes.STATISTICS_VIEW}
-                        component={() => (
-                            <StatisticsPage
-                                user={this.state.authUser}
-                                expenses={this.state.expenses}
-                                settings={this.state.settings}
-                                cards={cards}
-                            />
-                        )}
-                    />
-                    <Route
-                        exact
-                        path={routes.LOAN_VIEW}
-                        component={() => (
-                            <LoanPage
-                                user={this.state.authUser}
-                                loans={this.state.loans}
-                                settings={this.state.settings}
-                                cards={cards}
-                            />
-                        )}
-                    />
+                        <Route exact path={routes.SHOP}
+                            component={() => <ShopPage />} />
 
-                    <Route
-                        exact
-                        path={routes.SETTINGS_VIEW}
-                        component={() => (
-                            <SettingsPage user={this.state.authUser} settings={this.state.settings} cards={cards} />
-                        )}
-                    />
+                        <Route exact path={routes.PASSWORD_FORGET}
+                            component={() => <PasswordForgetPage />} />
 
-                    <Route
-                        exact
-                        path={routes.SAVINGS_VIEW}
-                        component={() => (
-                            <SavingsPage
-                                user={this.state.authUser}
-                                savings={this.state.savings}
-                                settings={this.state.settings}
-                            />
-                        )}
-                    />
+                        <Route
+                            exact
+                            path={routes.UPDATE_PASSWORD}
+                            component={() => (
+                                <UpdatePassword user={this.state.authUser} />
+                            )}
+                        />
 
-                    <Route
-                        component={() => (
-                            <ErrorPage />
-                        )}
-                    />
+                        <Route exact path={routes.USER_VERIFICATION}
+                            component={() => <UserVerification />} />
+
+                        <Route
+                            exact
+                            path={routes.HOME}
+                            component={() => (
+                                <HomePage
+                                    user={this.state.authUser}
+                                    expenses={this.state.expenses}
+                                    settings={this.state.settings}
+                                    cards={cards}
+                                />
+                            )}
+                        />
+
+                        <Route
+                            exact
+                            path={routes.MONTH_VIEW}
+                            component={() => (
+                                <MonthViewPage
+                                    user={this.state.authUser}
+                                    expenses={this.state.expenses}
+                                    settings={this.state.settings}
+                                    cards={cards}
+                                />
+                            )}
+                        />
+
+                        <Route
+                            exact
+                            path={routes.DAILY_VIEW}
+                            component={() => (
+                                <DailyViewPage
+                                    user={this.state.authUser}
+                                    expenses={this.state.expenses}
+                                    settings={this.state.settings}
+                                    cards={cards}
+                                />
+                            )}
+                        />
+
+                        <Route
+                            exact
+                            path={routes.FILTER_VIEW}
+                            component={() => (
+                                <FilterViewPage
+                                    user={this.state.authUser}
+                                    expenses={this.state.expenses}
+                                    settings={this.state.settings}
+                                    cards={cards}
+                                />
+                            )}
+                        />
+
+                        <Route
+                            exact
+                            path={routes.STATISTICS_VIEW}
+                            component={() => (
+                                <StatisticsPage
+                                    user={this.state.authUser}
+                                    expenses={this.state.expenses}
+                                    settings={this.state.settings}
+                                    cards={cards}
+                                />
+                            )}
+                        />
+
+                        <Route
+                            exact
+                            path={routes.LOAN_VIEW}
+                            component={() => (
+                                <LoanPage
+                                    user={this.state.authUser}
+                                    loans={this.state.loans}
+                                    settings={this.state.settings}
+                                    cards={cards}
+                                />
+                            )}
+                        />
+
+                        <Route
+                            exact
+                            path={routes.SETTINGS_VIEW}
+                            component={() => (
+                                <SettingsPage
+                                    user={this.state.authUser}
+                                    settings={this.state.settings}
+                                    cards={cards}
+                                />
+                            )}
+                        />
+
+                        <Route
+                            exact
+                            path={routes.SAVINGS_VIEW}
+                            component={() => (
+                                <SavingsPage
+                                    user={this.state.authUser}
+                                    savings={this.state.savings}
+                                    settings={this.state.settings}
+                                />
+                            )}
+                        />
+
+                        {/* NEW: Expense Prediction Route */}
+                        <Route
+                            exact
+                            path={routes.PREDICTION_VIEW}
+                            component={() => (
+                                <PredictionPage
+                                    user={this.state.authUser}
+                                    expenses={this.state.expenses}
+                                    settings={this.state.settings}
+                                />
+                            )}
+                        />
+
+                        <Route
+                            component={() => <ErrorPage />}
+                        />
+
                     </Switch>
                 </div>
             </Router>
